@@ -1957,9 +1957,9 @@ function buildTxForm(){
         ?`<option value="received" ${t?.status==='received'||!t?'selected':''}>Recebido</option><option value="pending" ${t?.status==='pending'?'selected':''}>Pendente</option><option value="scheduled" ${t?.status==='scheduled'?'selected':''}>Agendado</option>`
         :`<option value="paid" ${t?.status==='paid'||!t?'selected':''}>Pago</option><option value="pending" ${t?.status==='pending'?'selected':''}>Pendente</option><option value="scheduled" ${t?.status==='scheduled'?'selected':''}>Agendado</option><option value="overdue" ${t?.status==='overdue'?'selected':''}>Atrasado</option>`}</select></div>
     </div>
-    <div class="form-group">
+    <div class="form-group" style="position:relative">
       <label class="form-label">Categoria</label>
-      ${(()=>{const initId=t?.category_id||pf.cat||'';const initObj=initId?S.categories.find(c=>c.id===initId):null;const initLabel=initObj?`${initObj.icon||''} ${initObj.name}`.trim():'';return`<input class="form-input" id="tf-cat-search" type="text" placeholder="Buscar categoria..." autocomplete="off" value="${initLabel}" oninput="filterCatList()" onfocus="filterCatList()" onblur="setTimeout(()=>{const l=document.getElementById('tf-cat-list');if(l)l.style.display='none'},160)"><input type="hidden" id="tf-cat" value="${initId}"><div id="tf-cat-list" style="display:none;max-height:200px;overflow-y:auto;border:1.5px solid var(--border);border-radius:8px;background:var(--bg-card);margin-top:4px"></div>`;})()}
+      ${(()=>{const initId=t?.category_id||pf.cat||'';const initObj=initId?S.categories.find(c=>c.id===initId):null;const initLabel=initObj?`${initObj.icon||''} ${initObj.name}`.trim():'';return`<input class="form-input" id="tf-cat-search" type="text" placeholder="Buscar categoria..." autocomplete="off" value="${initLabel}" oninput="filterCatList()" onfocus="filterCatList()" onblur="setTimeout(()=>{const l=document.getElementById('tf-cat-list');if(l)l.style.display='none'},200)"><input type="hidden" id="tf-cat" value="${initId}"><div id="tf-cat-list" style="display:none;position:absolute;left:0;right:0;top:calc(100% + 2px);max-height:260px;overflow-y:auto;border:1.5px solid var(--primary);border-radius:10px;background:var(--bg-card);z-index:9999;box-shadow:0 8px 24px rgba(0,0,0,.18)"></div>`;})()}
     </div>
     <div class="form-group"><label class="form-label">Tipo</label><select class="form-input form-select" id="tf-class"><option value="variable" ${t?.classification==='variable'||!t?'selected':''}>Variável</option><option value="fixed" ${t?.classification==='fixed'?'selected':''}>Fixo</option><option value="occasional" ${t?.classification==='occasional'?'selected':''}>Eventual</option></select></div>
     ${type==='expense'?`<div class="form-row"><div class="form-group"><label class="form-label">Vencimento</label><input class="form-input" id="tf-due" type="date" value="${t?.due_date||''}"></div><div class="form-group"><label class="form-label">Forma pagamento</label><select class="form-input form-select" id="tf-method"><option value="">—</option><option value="pix">Pix</option><option value="debit">Débito</option><option value="credit">Crédito</option><option value="transfer">TED/DOC</option><option value="cash">Dinheiro</option><option value="boleto">Boleto</option></select></div></div>`:''}
@@ -2357,7 +2357,8 @@ function filterCatList(){
   const searchEl=document.getElementById('tf-cat-search');
   const listEl=document.getElementById('tf-cat-list');
   if(!listEl||!searchEl)return;
-  const q=(searchEl.value||'').toLowerCase().trim();
+  const norm=s=>(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+  const q=norm(searchEl.value||'').trim();
   const txType=S.txType;
   const catType=txType==='income'?'income':txType==='invest'?'investment':'expense';
   const parents=S.categories.filter(c=>c.type===catType&&!c.parent_id);
@@ -2369,13 +2370,13 @@ function filterCatList(){
       items.push({id:s.id,label:`${s.icon||''} ${s.name}`.trim()||s.name,indent:true,prefix:p.name+' › '});
     });
   });
-  const filtered=q?items.filter(x=>x.label.toLowerCase().includes(q)||x.prefix.toLowerCase().includes(q)):items;
-  if(!filtered.length){listEl.style.display='none';return;}
-  listEl.style.display='block';
+  const filtered=q?items.filter(x=>norm(x.label).includes(q)||norm(x.prefix).includes(q)):items;
+  listEl.style.display=filtered.length?'block':'none';
+  if(!filtered.length)return;
   listEl.innerHTML=filtered.map(x=>{
-    const esc=s=>s.replace(/'/g,"\\'");
-    return`<div style="padding:10px 12px ${x.indent?';padding-left:28px':''};font-size:13px;cursor:pointer;border-bottom:0.5px solid var(--border)" onpointerdown="selectCatItem('${esc(x.id)}','${esc(x.label)}')" onmouseover="this.style.background='var(--bg-hover)'" onmouseout="this.style.background=''"><span${x.indent?" style='color:var(--text-3);margin-right:4px'":''}>
-      ${x.indent?'└ ':''}</span>${x.label}${x.prefix?`<span style="font-size:11px;color:var(--text-3);margin-left:6px">${x.prefix.slice(0,-3)}</span>`:''}</div>`;
+    const esc=s=>s.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+    const pl=x.indent?'padding-left:28px':'padding-left:14px';
+    return`<div style="${pl};padding-top:11px;padding-bottom:11px;padding-right:14px;font-size:13px;cursor:pointer;border-bottom:0.5px solid var(--border);display:flex;align-items:center;gap:6px" onpointerdown="selectCatItem('${esc(x.id)}','${esc(x.label)}')" onmouseover="this.style.background='var(--bg-hover)'" onmouseout="this.style.background=''">${x.indent?`<span style="color:var(--text-3);font-size:11px">└</span>`:''}<span>${x.label}</span>${x.indent?`<span style="font-size:11px;color:var(--text-3)">(${x.prefix.slice(0,-3)})</span>`:''}</div>`;
   }).join('');
 }
 function selectCatItem(id,label){
