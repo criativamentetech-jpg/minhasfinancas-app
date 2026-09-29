@@ -618,7 +618,7 @@ input,select,textarea{font-family:var(--font)}
       <div class="card card-pad">
         <div style="font-size:15px;font-weight:800;margin-bottom:8px">Conta</div>
         <div style="font-size:13px;color:var(--text-2);margin-bottom:12px" id="sett-user-info"></div>
-        <div style="font-size:11px;color:var(--text-3);margin-bottom:8px;text-align:center">Versão: <strong>v23</strong></div>
+        <div style="font-size:11px;color:var(--text-3);margin-bottom:8px;text-align:center">Versão: <strong>v24</strong></div>
         <button class="btn btn-secondary btn-full" style="margin-bottom:8px" onclick="forceAppUpdate()">🔄 Atualizar app (limpar cache)</button>
         <button class="btn btn-danger btn-full" onclick="confirmDeleteAllData()">🗑️ Apagar todos os dados</button>
       </div>
@@ -1129,9 +1129,10 @@ function txsNetBal(txs,accountId){
   });
   return d;
 }
+function netExpAmt(t){return Math.max(0,(+t.amount)-(+(t.refund_amount||0)));}
 function monthTotals(m,y){
   let inc=0,exp=0;
-  txForMonth(m,y).forEach(t=>{const p=t.status==='paid'||t.status==='received';if(t.type==='income'&&p)inc+=+t.amount;if(t.type==='expense'&&p)exp+=+t.amount;if(t.type==='estorno'&&p)exp-=+t.amount;});
+  txForMonth(m,y).forEach(t=>{const p=t.status==='paid'||t.status==='received';if(t.type==='income'&&p)inc+=+t.amount;if(t.type==='expense'&&p)exp+=netExpAmt(t);if(t.type==='estorno'&&p)exp-=+t.amount;});
   return{inc,exp,result:inc-exp};
 }
 function pendingTotals(m,y){
@@ -1191,7 +1192,7 @@ function catTotals(m,y){
   txForMonth(m,y).filter(t=>(t.type==='expense'||t.type==='estorno')&&(t.status==='paid'||t.status==='received')).forEach(t=>{
     const c=S.categories.find(x=>x.id===t.category_id);const n=c?c.name:'Outros';const col=c?c.color:'#94a3b8';
     if(!map[n])map[n]={v:0,col};
-    if(t.type==='expense')map[n].v+=+t.amount;else map[n].v-=+t.amount;
+    if(t.type==='expense')map[n].v+=netExpAmt(t);else map[n].v-=+t.amount;
   });
   return Object.entries(map).filter(([,v])=>v.v>0.005).sort((a,b)=>b[1].v-a[1].v);
 }
@@ -1304,13 +1305,13 @@ function renderDashBudget(){
   mb.forEach(b=>{
     const c=S.categories.find(x=>x.id===b.category_id);if(!c)return;
     seen.add(b.category_id);
-    const spent=txForMonth(S.month,S.year).filter(t=>t.category_id===b.category_id&&t.type==='expense'&&(t.status==='paid'||t.status==='received')).reduce((s,t)=>s+(+t.amount),0);
+    const spent=txForMonth(S.month,S.year).filter(t=>t.category_id===b.category_id&&t.type==='expense'&&(t.status==='paid'||t.status==='received')).reduce((s,t)=>s+netExpAmt(t),0);
     const limit=+b.planned_amount;const pct=limit>0?(spent/limit*100):0;
     entries.push({c,spent,limit,pct,tag:'📊'});
   });
   fixedCats.forEach(c=>{
     if(seen.has(c.id))return;
-    const spent=txForMonth(S.month,S.year).filter(t=>t.category_id===c.id&&t.type==='expense'&&(t.status==='paid'||t.status==='received')).reduce((s,t)=>s+(+t.amount),0);
+    const spent=txForMonth(S.month,S.year).filter(t=>t.category_id===c.id&&t.type==='expense'&&(t.status==='paid'||t.status==='received')).reduce((s,t)=>s+netExpAmt(t),0);
     const limit=+c.monthly_fixed;const pct=limit>0?(spent/limit*100):0;
     entries.push({c,spent,limit,pct,tag:'🔒'});
   });
@@ -1379,10 +1380,15 @@ function txRow(t, viewAccId){
   }else{
     sign=t.type==='income'?'+':t.type==='expense'?'-':'';
   }
+  const hasRefund=t.type==='expense'&&t.refund_amount>0;
+  const netAmt=hasRefund?Math.max(0,t.amount-t.refund_amount):t.amount;
+  const amtHtml=hasRefund
+    ?`<div style="text-align:right"><span style="text-decoration:line-through;font-size:11px;opacity:0.45;color:var(--expense)">${sign}${fmt(t.amount)}</span><div class="tx-amount ${tc}" style="${isPending?'opacity:0.7':''}">${sign}${fmt(netAmt)}</div><div style="font-size:10px;color:var(--text-3);font-weight:700">↩ −${fmt(t.refund_amount)}</div></div>`
+    :`<div class="tx-amount ${tc}" style="${isPending?'opacity:0.7':''}">${sign}${fmt(t.amount)}</div>`;
   return`<div class="tx-item" onclick="editTx('${t.id}')" style="${rowStyle}${isPassthrough?'border-left:3px solid var(--text-3);opacity:0.75;':''}">
     <div class="tx-icon" style="background:var(--${tc}-bg)">${cat?.icon||tIcon(t.type)}</div>
     <div class="tx-body"><div class="tx-desc" style="${isPending?'color:var(--text-2)':''}">${t.description}${attachIcon}${isPassthrough?'<span style="font-size:10px;color:var(--text-3);font-weight:700;margin-left:4px;vertical-align:middle">não é meu</span>':''}</div><div class="tx-meta">${cat?cat.name+' · ':''}${fmtDate(t.date_competence)}${transferInfo||acc?' · '+(acc?.name||''):''}</div>${renderTags(t.tags||[])}</div>
-    <div class="tx-right"><div class="tx-amount ${tc}" style="${isPending?'opacity:0.7':''}">${sign}${fmt(t.amount)}</div><div style="font-size:11px;color:${stCol};font-weight:700;margin-top:2px">${statusLabel(t.status)}</div></div>
+    <div class="tx-right">${amtHtml}<div style="font-size:11px;color:${stCol};font-weight:700;margin-top:2px">${statusLabel(t.status)}</div></div>
   </div>`;
 }
 function renderDashChart(){
@@ -1455,7 +1461,7 @@ function renderHistory(){
     el.innerHTML=openingHtml+sortedDays.map(([d,ts])=>{
       const dayAllTxs=allMonthTxsMap[d]||[];
       runBal+=txsNetBal(dayAllTxs,balAccId);
-      const dt=ts.reduce((s,t)=>(t.type==='income'?s+(+t.amount):t.type==='expense'?s-(+t.amount):s),0);
+      const dt=ts.reduce((s,t)=>(t.type==='income'?s+(+t.amount):t.type==='expense'?s-netExpAmt(t):s),0);
       return`<div><div style="padding:8px 16px;background:var(--bg-hover);display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border)"><span style="font-size:12px;font-weight:800;color:var(--text-2)">${fmtDate(d)}</span><div style="text-align:right"><div style="font-size:11px;font-weight:700;color:${dt>=0?'var(--income)':'var(--expense)'}">${dt>=0?'+':''}${fmt(dt)}</div><div style="font-size:10px;color:var(--text-3)">Saldo: <strong style="color:${runBal>=0?'var(--text-2)':'var(--expense)'}">${fmt(runBal)}</strong></div></div></div><div class="tx-list">${ts.map(t=>txRow(t,balAccId)).join('')}</div></div>`;
     }).join('');
   }else{
@@ -1766,7 +1772,7 @@ function renderBudget(){
     const eff=effectiveBudget(catId,S.month,S.year);if(!eff)return;
     const c=S.categories.find(x=>x.id===catId);if(!c)return;
     seen.add(catId);
-    const spent=txForMonth(S.month,S.year).filter(t=>t.category_id===catId&&t.type==='expense'&&(t.status==='paid'||t.status==='received')).reduce((s,t)=>s+(+t.amount),0);
+    const spent=txForMonth(S.month,S.year).filter(t=>t.category_id===catId&&t.type==='expense'&&(t.status==='paid'||t.status==='received')).reduce((s,t)=>s+netExpAmt(t),0);
     const limit=+eff.planned_amount;const pct=limit>0?(spent/limit*100):0;
     const isExact=eff.month===S.month&&eff.year===S.year;
     const sinceLabel=isExact?'':'· desde '+mShort(eff.month,eff.year)+'/'+eff.year;
@@ -1774,7 +1780,7 @@ function renderBudget(){
   });
   fixedCats.forEach(c=>{
     if(seen.has(c.id))return;
-    const spent=txForMonth(S.month,S.year).filter(t=>t.category_id===c.id&&t.type==='expense'&&(t.status==='paid'||t.status==='received')).reduce((s,t)=>s+(+t.amount),0);
+    const spent=txForMonth(S.month,S.year).filter(t=>t.category_id===c.id&&t.type==='expense'&&(t.status==='paid'||t.status==='received')).reduce((s,t)=>s+netExpAmt(t),0);
     const limit=+c.monthly_fixed;const pct=limit>0?(spent/limit*100):0;
     entries.push({c,spent,limit,pct,tag:'🔒 Limite fixo',budgetId:null});
   });
@@ -2011,6 +2017,21 @@ function buildTxForm(){
       <label for="tf-passthrough" style="font-size:13px;color:var(--text-2);cursor:pointer">Não é do meu bolso <span style="font-size:11px;color:var(--text-3)">(exclui de relatórios e orçamentos)</span></label>
     </div>`;
   }
+  if(type==='expense'){
+    const hasRefund=!!(t?.refund_amount>0);
+    html+=`<div style="border-top:0.5px solid var(--border);margin-top:8px;padding-top:10px">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+        <input type="checkbox" id="tf-refund-toggle" ${hasRefund?'checked':''} onchange="toggleRefundFields()" style="width:16px;height:16px;accent-color:var(--primary);flex-shrink:0">
+        <span style="font-size:13px;color:var(--text-2);font-weight:700">↩ Houve devolução parcial nesta compra</span>
+      </label>
+      <div id="tf-refund-fields" style="display:${hasRefund?'block':'none'};margin-top:10px">
+        <div class="form-row">
+          <div class="form-group"><label class="form-label">Valor devolvido (R$)</label><input class="form-input" id="tf-refund-amount" type="number" min="0" step="0.01" placeholder="0,00" value="${t?.refund_amount||''}"></div>
+          <div class="form-group"><label class="form-label">Data do estorno</label><input class="form-input" id="tf-refund-date" type="date" value="${t?.refund_date||''}"></div>
+        </div>
+      </div>
+    </div>`;
+  }
   html+=`<div style="display:flex;gap:8px;margin-top:4px"><button class="btn btn-primary flex-1 btn-lg" id="btn-save-tx" onclick="saveTx()" style="flex:1">${S.editId?'Salvar alterações':'Salvar lançamento'}</button>${S.editId?`<button class="btn btn-secondary btn-lg" onclick="repeatTx('${S.editId}')" title="Repetir lançamento">🔁</button><button class="btn btn-danger btn-lg" onclick="deleteTx('${S.editId}')">🗑️</button>`:''}</div>${!S.editId&&(S.txType==='expense'||S.txType==='income')?'<div style="text-align:center;margin-top:10px"><button onclick="saveTxFav()" style="background:none;border:none;cursor:pointer;font-size:12px;font-weight:700;color:var(--text-3);padding:4px 8px">⭐ Salvar como favorito</button></div>':''}`;
   document.getElementById('tx-form').innerHTML=html;
   const tfAmt=document.getElementById('tf-amount');
@@ -2046,7 +2067,10 @@ async function saveTx(){
       const tags=rawTags.split(',').map(t=>t.trim()).filter(Boolean);
       const splits=getSplits();
       const passthrough=document.getElementById('tf-passthrough')?.checked||false;
-      data={user_id:S.user.id,type,description:desc,amount:Math.abs(amount),account_id:acc,category_id:document.getElementById('tf-cat')?.value||null,date_competence:date,date_cash:document.getElementById('tf-date-cash')?.value||null,due_date:document.getElementById('tf-due')?.value||null,paid_at:paid?(document.getElementById('tf-date-cash')?.value||date):null,status,classification:document.getElementById('tf-class')?.value||'variable',payment_method:document.getElementById('tf-method')?.value||null,notes:document.getElementById('tf-notes')?.value||null,tags,splits,include_in_reports:!passthrough,include_in_budget:!passthrough};
+      const refundOn=document.getElementById('tf-refund-toggle')?.checked||false;
+      const refundAmt=refundOn?parseFloat(document.getElementById('tf-refund-amount')?.value)||0:0;
+      const refundDate=refundOn&&document.getElementById('tf-refund-date')?.value?document.getElementById('tf-refund-date').value:null;
+      data={user_id:S.user.id,type,description:desc,amount:Math.abs(amount),account_id:acc,category_id:document.getElementById('tf-cat')?.value||null,date_competence:date,date_cash:document.getElementById('tf-date-cash')?.value||null,due_date:document.getElementById('tf-due')?.value||null,paid_at:paid?(document.getElementById('tf-date-cash')?.value||date):null,status,classification:document.getElementById('tf-class')?.value||'variable',payment_method:document.getElementById('tf-method')?.value||null,notes:document.getElementById('tf-notes')?.value||null,tags,splits,include_in_reports:!passthrough,include_in_budget:!passthrough,refund_amount:refundAmt>0?refundAmt:null,refund_date:refundDate};
     }
     // Upload de anexo
     const attachFile=document.getElementById('tf-attachment')?.files?.[0];
@@ -2264,7 +2288,7 @@ async function saveQuickTx(){
     const cat=catId?S.categories.find(c=>c.id===catId):null;
     let classification='variable';
     if(cat?.monthly_fixed>0){
-      const monthSpent=txForMonth(S.month,S.year).filter(t=>t.category_id===catId&&t.type==='expense'&&(t.status==='paid'||t.status==='received')).reduce((s,t)=>s+(+t.amount),0);
+      const monthSpent=txForMonth(S.month,S.year).filter(t=>t.category_id===catId&&t.type==='expense'&&(t.status==='paid'||t.status==='received')).reduce((s,t)=>s+netExpAmt(t),0);
       classification=monthSpent+amount<=(+cat.monthly_fixed)?'fixed':'variable';
     }
     const data={user_id:S.user.id,type:_qType,description:document.getElementById('qt-desc').value.trim()||(_qType==='expense'?'Despesa':'Receita'),amount,account_id:acc,category_id:catId,date_competence:today(),date_cash:today(),paid_at:today(),status:_qType==='income'?'received':'paid',classification,include_in_reports:true,include_in_budget:true};
@@ -2378,6 +2402,10 @@ function filterCatList(){
     const pl=x.indent?'padding-left:28px':'padding-left:14px';
     return`<div style="${pl};padding-top:11px;padding-bottom:11px;padding-right:14px;font-size:13px;cursor:pointer;border-bottom:0.5px solid var(--border);display:flex;align-items:center;gap:6px" onpointerdown="selectCatItem('${esc(x.id)}','${esc(x.label)}')" onmouseover="this.style.background='var(--bg-hover)'" onmouseout="this.style.background=''">${x.indent?`<span style="color:var(--text-3);font-size:11px">└</span>`:''}<span>${x.label}</span>${x.indent?`<span style="font-size:11px;color:var(--text-3)">(${x.prefix.slice(0,-3)})</span>`:''}</div>`;
   }).join('');
+}
+function toggleRefundFields(){
+  const el=document.getElementById('tf-refund-fields');
+  if(el)el.style.display=document.getElementById('tf-refund-toggle')?.checked?'block':'none';
 }
 function selectCatItem(id,label){
   const h=document.getElementById('tf-cat');
