@@ -624,7 +624,7 @@ input,select,textarea{font-family:var(--font)}
       <div class="card card-pad">
         <div style="font-size:15px;font-weight:800;margin-bottom:8px">Conta</div>
         <div style="font-size:13px;color:var(--text-2);margin-bottom:12px" id="sett-user-info"></div>
-        <div style="font-size:11px;color:var(--text-3);margin-bottom:8px;text-align:center">Versão: <strong>v26</strong></div>
+        <div style="font-size:11px;color:var(--text-3);margin-bottom:8px;text-align:center">Versão: <strong>v27</strong></div>
         <button class="btn btn-secondary btn-full" style="margin-bottom:8px" onclick="forceAppUpdate()">🔄 Atualizar app (limpar cache)</button>
         <button class="btn btn-danger btn-full" onclick="confirmDeleteAllData()">🗑️ Apagar todos os dados</button>
       </div>
@@ -1451,61 +1451,29 @@ function invoiceTxs(acc,m,y){
   const{start,end}=invoiceRange(acc,m,y);
   return S.transactions.filter(t=>t.status!=='cancelled'&&(t.account_id===acc.id||t.destination_account_id===acc.id)&&t.date_competence>=start&&t.date_competence<=end);
 }
-function invoiceTotals(acc,txs){
-  let spent=0,pay=0;
-  txs.forEach(t=>{
-    if(t.account_id===acc.id){if(t.type==='expense')spent+=netExpAmt(t);else if(t.type==='estorno')spent-=+t.amount;}
-    if(t.destination_account_id===acc.id&&t.type==='transfer')pay+=+t.amount;
-  });
-  return{spent,pay};
-}
-function cardOwedAll(acc){
-  let b=+acc.initial_balance||0;
-  S.transactions.forEach(t=>{
-    if(t.status==='cancelled')return;
-    if(t.account_id===acc.id){
-      if(t.type==='income'||t.type==='adjust'||t.type==='estorno')b+=+t.amount;
-      else if(t.type==='expense')b-=netExpAmt(t);
-      else if(t.type==='transfer'||t.type==='invest')b-=+t.amount;
-    }
-    if(t.destination_account_id===acc.id&&t.type==='transfer')b+=+t.amount;
-  });
-  return -b;
-}
 function setInvoice(m,y){_invM=m;_invY=y;renderHistory()}
 function shiftInvoice(k){const p=shiftMonth(_invM,_invY,k);setInvoice(p.m,p.y)}
 function invoiceHeaderHtml(acc){
   const m=_invM,y=_invY;
   const{start,end}=invoiceRange(acc,m,y);const due=invoiceDue(acc,m,y);
-  const tot=invoiceTotals(acc,invoiceTxs(acc,m,y));
-  const t0=today();const cur=currentInvoiceKey(acc);
+  const t0=today();
   const status=t0<start?'Futura':t0<=end?'Aberta':'Fechada';
   const stCol=status==='Aberta'?'var(--income)':status==='Fechada'?'var(--adjust)':'var(--text-3)';
   const dd=iso=>`${iso.slice(8)}/${iso.slice(5,7)}`;
-  const chips=[-5,-4,-3,-2,-1,0,1,2].map(k=>{
-    const p=shiftMonth(cur.m,cur.y,k);const tt=invoiceTotals(acc,invoiceTxs(acc,p.m,p.y));
-    const sel=p.m===m&&p.y===y;const dp=invoiceDue(acc,p.m,p.y);
-    return`<button onclick="setInvoice(${p.m},${p.y})" id="${sel?'inv-chip-sel':''}" style="flex-shrink:0;border:1.5px solid ${sel?'var(--primary)':'var(--border)'};background:${sel?'var(--primary)':'var(--bg-card)'};color:${sel?'#fff':'var(--text)'};border-radius:12px;padding:6px 10px;cursor:pointer;font-family:inherit;text-align:center"><div style="font-size:11px;font-weight:800;text-transform:capitalize">${mShort(dp.m,dp.y)}/${String(dp.y).slice(2)}</div><div style="font-size:11px;opacity:.85">${fmt(tt.spent)}</div></button>`;
-  }).join('');
-  const owed=cardOwedAll(acc);
   return`<div class="card card-pad" style="margin:12px 16px 0">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
       <button class="month-btn" onclick="shiftInvoice(-1)">‹</button>
       <div style="text-align:center;flex:1">
-        <div style="font-size:12px;color:var(--text-3);font-weight:700">Fatura de <span style="text-transform:capitalize">${mName(due.m,due.y)}</span> · <span style="color:${stCol}">${status}</span></div>
-        <div style="font-size:26px;font-weight:900;color:var(--expense)">${fmt(tot.spent)}</div>
+        <div style="font-size:14px;font-weight:900">Fatura de <span style="text-transform:capitalize">${mName(due.m,due.y)}</span> · <span style="color:${stCol}">${status}</span></div>
         <div style="font-size:11px;color:var(--text-3)">Compras de ${dd(start)} a ${dd(end)} · vence ${dd(due.iso)}</div>
-        ${tot.pay>0?`<div style="font-size:11px;color:var(--income);font-weight:700;margin-top:2px">Pagamentos lançados: ${fmt(tot.pay)}</div>`:''}
       </div>
       <button class="month-btn" onclick="shiftInvoice(1)">›</button>
     </div>
-    <div style="display:flex;gap:6px;overflow-x:auto;margin-top:12px;padding-bottom:2px">${chips}</div>
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)"><span style="font-size:12px;color:var(--text-2);font-weight:700">Total acumulado (todas as faturas)</span><span style="font-size:14px;font-weight:900;color:${owed>0?'var(--expense)':'var(--income)'}">${fmt(owed)}</span></div>
   </div>`;
 }
-function monthSummaryHtml(balAccId,finalBal){
+function monthSummaryHtml(rangeTxs,balAccId,finalBal){
   let inn=0,out=0;
-  txForMonth(S.month,S.year).forEach(t=>{const e=txsNetBal([t],balAccId);if(e>0)inn+=e;else out-=e;});
+  rangeTxs.forEach(t=>{const e=txsNetBal([t],balAccId);if(e>0)inn+=e;else out-=e;});
   const cell=(l,v,c)=>`<div style="flex:1;text-align:center"><div style="font-size:10px;color:var(--text-3);font-weight:700;text-transform:uppercase">${l}</div><div style="font-size:14px;font-weight:900;color:${c}">${fmt(v)}</div></div>`;
   return`<div class="card" style="margin:12px 16px 0;padding:10px 8px;display:flex;gap:4px">${cell('Entrou',inn,'var(--income)')}${cell('Saiu',out,'var(--expense)')}${cell('Saldo final',finalBal,finalBal>=0?'var(--text)':'var(--expense)')}</div>`;
 }
@@ -1620,41 +1588,35 @@ function renderHistory(){
   const el=document.getElementById('history-list');
   const cardNoDays=!wide&&acc&&acc.type==='credit_card'&&!acc.closing_day
     ?`<div class="card card-pad" style="margin:12px 16px 0;font-size:13px;color:var(--text-2)">💳 Para ver as faturas deste cartão, informe o dia de fechamento. <button class="btn btn-secondary" style="margin-top:8px" onclick="openAccountModal('${acc.id}')">Configurar cartão</button></div>`:'';
-  if(invoiceMode)top.innerHTML=invoiceHeaderHtml(acc);
-  else if(cardNoDays)top.innerHTML=cardNoDays;
+  const headHtml=invoiceMode?invoiceHeaderHtml(acc):cardNoDays;
+  if(!wide)top.innerHTML=headHtml;
   if(!txs.length){
     el.innerHTML=emptyState('🔍','Sem resultados',wide?'Nenhum lançamento encontrado com esses filtros':invoiceMode?'Nenhum lançamento nesta fatura':'Não há lançamentos neste período');
-    if(invoiceMode)document.getElementById('inv-chip-sel')?.scrollIntoView({inline:'center',block:'nearest'});
     return;
   }
   const groups={};txs.forEach(t=>{if(!groups[t.date_competence])groups[t.date_competence]=[];groups[t.date_competence].push(t)});
   const sortedDays=Object.entries(groups).sort((a,b)=>new Date(a[0])-new Date(b[0]));
-  const hdr=(left,right)=>`<div style="padding:8px 16px;background:var(--bg-hover);display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border)"><span style="font-size:12px;font-weight:800;color:var(--text-2);text-transform:capitalize">${left}</span>${right}</div>`;
+  const hdr=left=>`<div style="padding:8px 16px;background:var(--bg-hover);border-bottom:1px solid var(--border)"><span style="font-size:12px;font-weight:800;color:var(--text-2);text-transform:capitalize">${left}</span></div>`;
+  const ftr=(tot,bal)=>`<div style="padding:8px 16px;background:var(--bg-hover);display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);font-size:12px;color:var(--text-2)"><span>Total do dia: <strong style="color:${tot>0.004?'var(--income)':tot<-0.004?'var(--expense)':'var(--text-2)'}">${tot>0.004?'+':''}${fmt(tot)}</strong></span><span>Saldo: <strong style="color:${bal>=0?'var(--text)':'var(--expense)'}">${fmt(bal)}</strong></span></div>`;
   if(wide){
     el.innerHTML=sortedDays.map(([d,ts])=>{
       const d_fmt=new Date(d+'T12:00:00').toLocaleDateString('pt-BR',{day:'2-digit',month:'short',year:'numeric'});
-      return`<div>${hdr(d_fmt,'')}<div class="tx-list">${ts.map(t=>txRow(t,_histAccount||null)).join('')}</div></div>`;
-    }).join('');
-  }else if(invoiceMode){
-    el.innerHTML=sortedDays.map(([d,ts])=>{
-      const dt=ts.reduce((s,t)=>t.account_id===acc.id?(t.type==='expense'?s+netExpAmt(t):t.type==='estorno'?s-(+t.amount):s):s,0);
-      return`<div>${hdr(dayHeaderLabel(d),`<span style="font-size:11px;color:var(--text-3)">Gasto no dia: <strong style="color:var(--expense)">${fmt(dt)}</strong></span>`)}<div class="tx-list">${ts.map(t=>txRow(t,_histAccount)).join('')}</div></div>`;
+      return`<div>${hdr(d_fmt)}<div class="tx-list">${ts.map(t=>txRow(t,_histAccount||null)).join('')}</div></div>`;
     }).join('');
   }else{
     const balAccId=_histAccount||null;
-    let runBal=openingBal(`${S.year}-${pad2(S.month)}-01`,balAccId);
+    const rangeTxs=invoiceMode?invoiceTxs(acc,_invM,_invY):txForMonth(S.month,S.year);
+    const startIso=invoiceMode?invoiceRange(acc,_invM,_invY).start:`${S.year}-${pad2(S.month)}-01`;
+    const openBal=openingBal(startIso,balAccId);
     const balLabel=balAccId?(acc?.name||'Conta'):'Total';
-    const openingHtml=`<div style="padding:7px 16px;background:var(--bg-hover);border-bottom:1px solid var(--border);display:flex;justify-content:space-between"><span style="font-size:11px;color:var(--text-3)">Saldo anterior (${balLabel})</span><span style="font-size:11px;font-weight:800;color:${runBal>=0?'var(--text-2)':'var(--expense)'}">${fmt(runBal)}</span></div>`;
-    const allMonthTxsMap={};
-    txForMonth(S.month,S.year).forEach(t=>{if(!allMonthTxsMap[t.date_competence])allMonthTxsMap[t.date_competence]=[];allMonthTxsMap[t.date_competence].push(t);});
-    const endBal=runBal+txsNetBal(txForMonth(S.month,S.year),balAccId);
-    top.innerHTML=monthSummaryHtml(balAccId,endBal);
-    el.innerHTML=openingHtml+sortedDays.map(([d,ts])=>{
-      runBal+=txsNetBal(allMonthTxsMap[d]||[],balAccId);
-      return`<div>${hdr(dayHeaderLabel(d),`<span style="font-size:11px;color:var(--text-3)">Saldo ao fim do dia: <strong style="color:${runBal>=0?'var(--text-2)':'var(--expense)'}">${fmt(runBal)}</strong></span>`)}<div class="tx-list">${ts.map(t=>txRow(t,balAccId)).join('')}</div></div>`;
-    }).join('');
+    const openingHtml=`<div style="padding:7px 16px;background:var(--bg-hover);border-bottom:1px solid var(--border);display:flex;justify-content:space-between"><span style="font-size:11px;color:var(--text-3)">Saldo anterior (${balLabel})</span><span style="font-size:11px;font-weight:800;color:${openBal>=0?'var(--text-2)':'var(--expense)'}">${fmt(openBal)}</span></div>`;
+    const allMap={};
+    rangeTxs.forEach(t=>{(allMap[t.date_competence]=allMap[t.date_competence]||[]).push(t)});
+    const dayBal={},dayTot={};let rb=openBal;
+    Object.keys(allMap).sort().forEach(d=>{const e=txsNetBal(allMap[d],balAccId);rb+=e;dayBal[d]=rb;dayTot[d]=e});
+    top.innerHTML=headHtml+monthSummaryHtml(rangeTxs,balAccId,rb);
+    el.innerHTML=openingHtml+sortedDays.map(([d,ts])=>`<div>${hdr(dayHeaderLabel(d))}<div class="tx-list">${ts.map(t=>txRow(t,balAccId)).join('')}</div>${ftr(dayTot[d]||0,dayBal[d]??openBal)}</div>`).join('');
   }
-  if(invoiceMode)document.getElementById('inv-chip-sel')?.scrollIntoView({inline:'center',block:'nearest'});
 }
 function setHistSearch(v){
   _histSearch=v;
